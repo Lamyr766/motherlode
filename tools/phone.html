@@ -1,0 +1,102 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Motherlode</title><link rel=icon href="data:,">
+<style>
+:root{--bg:#12100d;--panel:#1d1a15;--line:#383126;--ink:#f3ede2;--dim:#a89d8a;--acc:#ff9f2e}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100dvh}
+header{display:flex;gap:10px;align-items:center;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line)}
+header b{font-size:18px;flex:1}#stat{color:var(--dim);font-size:13px;text-align:right}
+#view{flex:1;position:relative;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#side{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}
+button,.btn{font:inherit;color:var(--ink);background:#2a251d;border:1px solid var(--line);border-radius:10px;min-height:44px;min-width:44px;padding:8px 12px;text-decoration:none;display:inline-block}
+button:focus-visible,.btn:focus-visible{outline:2px solid var(--acc)}
+button[aria-pressed=true]{background:var(--acc);color:#1a1206;border-color:var(--acc)}
+nav{display:flex;gap:6px;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}nav button{flex:1;min-width:0;padding:8px 4px}
+#card{position:absolute;left:10px;right:10px;bottom:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;max-height:55%;overflow:auto}
+#card[hidden],#list[hidden]{display:none}#card h2{margin:0 40px 6px 0;font-size:18px}#card p{margin:2px 0;color:var(--dim)}#card p b{color:var(--ink);font-weight:600}
+#x{position:absolute;right:8px;top:8px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#list{position:absolute;inset:0;overflow:auto;background:var(--bg);padding:14px}#list h3{margin:18px 0 6px;font-size:14px;color:var(--dim);font-weight:600}
+.item{display:block;width:100%;text-align:left;margin-bottom:6px}.item small{color:var(--dim);display:block}
+#layers{display:flex;gap:6px;position:absolute;left:10px;top:10px;flex-wrap:wrap;max-width:calc(100% - 80px)}#layers button{min-height:38px;padding:4px 10px;font-size:14px}
+</style>
+<div id=app><header><b id=title>Map</b><span id=stat>loading</span></header>
+<div id=view><canvas id=c></canvas><div id=layers></div><div id=side><button id=me aria-label="Go to the Cardputer">&#9678;</button><button id=fit aria-label="Show everything">&#9635;</button></div><div id=list hidden></div><div id=card hidden></div></div>
+<nav><button data-p=map aria-pressed=true>Map</button><button data-p=finds>Finds</button><button data-p=caves>Caves</button><button data-p=files>Files</button></nav></div>
+<script>
+const $=s=>document.querySelector(s),cv=$('#c'),g=cv.getContext('2d'),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const RAD=['#50c050','#ffe000','#ff8000','#ff2020'],BRG='N NE E SE S SW W NW'.split(' ');
+let page='map',D={finds:[],ways:[],tracks:[],rads:[],caves:[],files:{}},now={},on={Finds:1,Spots:1,Tracks:1,Radiation:1,Caves:1},V={lat:0,lon:0,s:0},cave=null,rot={a:0.5,b:0.5,z:1};
+function csv(t){const R=[];let r=[],c='',q=0;for(let i=0;i<t.length;i++){const x=t[i];if(q){if(x=='"'){if(t[i+1]=='"'){c+='"';i++}else q=0}else c+=x}else if(x=='"')q=1;else if(x==','){r.push(c);c=''}else if(x=='\n'){r.push(c.replace(/\r$/,''));R.push(r);r=[];c=''}else c+=x}if(c||r.length){r.push(c);R.push(r)}return R}
+const get=async p=>{const r=await fetch('/f?p='+encodeURIComponent(p));if(!r.ok)throw r.status;return r.text()};
+const num=s=>s===''||s==null||isNaN(+s)?null:+s;
+async function load(){
+  let l;try{l=await(await fetch('/ls')).json()}catch(e){$('#stat').textContent='Lost the Cardputer';return}
+  D.files=l;const jobs=[];
+  if(l.finds)jobs.push(()=>get('/prospect/log.csv').then(t=>{const r=csv(t),h=r[0];D.finds=r.slice(1).filter(x=>x.length>=18).map(x=>{const o={};h.forEach((k,i)=>o[k]=x[i]);o.lat=num(o.lat);o.lon=num(o.lon);return o})}));
+  if(l.ways)jobs.push(()=>get('/motherlode/waypoints.csv').then(t=>{D.ways=t.split('\n').map(s=>s.trim().split(',')).filter(x=>x.length>2).map(x=>({name:x.slice(0,-2).join(','),lat:+x[x.length-2],lon:+x[x.length-1]}))}));
+  for(const f of(l.tracks||[]))jobs.push(()=>get('/tracks/'+f).then(t=>{const p=[];for(const m of t.matchAll(/lat="([-\d.]+)" lon="([-\d.]+)"/g))p.push([+m[1],+m[2]]);D.tracks.push({f,p})}));
+  for(const f of(l.rad||[]).filter(f=>f.endsWith('.csv')))jobs.push(()=>get('/rad/'+f).then(t=>D.rads.push({f,p:csv(t).slice(1).filter(x=>x.length>=9&&num(x[1])!=null).map(x=>({when:x[0],lat:+x[1],lon:+x[2],cpm:+x[5],x:+x[6],lvl:+x[7],src:x[9]}))})));
+  for(const f of(l.caves||[]).filter(f=>f.endsWith('.csv')))jobs.push(()=>get('/caves/'+f).then(t=>{const r=csv(t),e=r.find(x=>x[0]=='# entrance'),P={0:[0,0,0]},S=[];for(const x of r)if(/^\d+$/.test(x[0])&&x.length>=9){const p=[+x[5],+x[6],+x[7]];P[x[1]]=p;S.push({a:x[0],b:x[1],d:+x[2],note:x[8]})}D.caves.push({f,lat:e?num(e[1]):null,lon:e?num(e[2]):null,P,S,len:S.reduce((a,s)=>a+s.d,0)})}));
+  // one at a time: it's a small computer
+  let k=0;for(const j of jobs){$("#stat").textContent=`loading ${++k} of ${jobs.length}`;try{await j()}catch(e){console.log(e)}}for(const k of['tracks','rads','caves'])D[k].sort((a,b)=>a.f<b.f?-1:1);
+  fit();layers();show(page);
+}
+const M=111320,mx=(la,lo)=>[(lo-V.lon)*M*Math.cos(V.lat*Math.PI/180),(la-V.lat)*M];
+const pt=(la,lo)=>{const[a,b]=mx(la,lo);return[cv.clientWidth/2+a*V.s,cv.clientHeight/2-b*V.s]};
+function all(){const a=[];D.finds.forEach(f=>f.lat!=null&&a.push([f.lat,f.lon]));D.ways.forEach(w=>a.push([w.lat,w.lon]));D.tracks.forEach(t=>a.push(...t.p));D.rads.forEach(r=>r.p.forEach(p=>a.push([p.lat,p.lon])));D.caves.forEach(c=>c.lat!=null&&a.push([c.lat,c.lon]));if(now.fix)a.push([now.lat,now.lon]);return a}
+function fit(pts){const a=pts||all();if(!a.length){V={lat:now.lat||0,lon:now.lon||0,s:.1};return draw()}let n=90,s=-90,e=-180,w=180;for(const[p,q]of a){n=Math.min(n,p);s=Math.max(s,p);w=Math.min(w,q);e=Math.max(e,q)}
+  V.lat=(n+s)/2;V.lon=(e+w)/2;const X=Math.max(60,(e-w)*M*Math.cos(V.lat*Math.PI/180)),Y=Math.max(60,(s-n)*M);V.s=Math.min((cv.clientWidth-90)/X,(cv.clientHeight-130)/Y);draw()}
+let hits=[];
+function dot(x,y,r,f,s){g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=f;g.fill();if(s){g.strokeStyle=s;g.lineWidth=2;g.stroke()}}
+function label(t,x,y,used){g.font='13px system-ui';const w=g.measureText(t).width;if(x+w+16>cv.clientWidth)x-=w+24;const b=[x+10,y-9,x+14+w,y+9];if(x<-50||y<0||x>cv.clientWidth||used.some(u=>b[0]<u[2]&&b[2]>u[0]&&b[1]<u[3]&&b[3]>u[1]))return;used.push(b);g.lineWidth=4;g.strokeStyle='#12100d';g.strokeText(t,x+12,y+4);g.fillStyle='#f3ede2';g.fillText(t,x+12,y+4)}
+function draw(){
+  const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!=w*r||cv.height!=h*r){cv.width=w*r;cv.height=h*r}g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);if(cave)return drawCave(w,h);
+  hits=[];const used=[],nice=[1,2,5,10,20,50,100,200,500,1e3,2e3,5e3,1e4,2e4,5e4,1e5],step=nice.find(n=>n*V.s>70)||2e5;
+  g.strokeStyle='#26211a';g.lineWidth=1;g.beginPath();const ox=w/2%(step*V.s),oy=h/2%(step*V.s);for(let x=ox;x<w;x+=step*V.s){g.moveTo(x,0);g.lineTo(x,h)}for(let y=oy;y<h;y+=step*V.s){g.moveTo(0,y);g.lineTo(w,y)}g.stroke();
+  if(on.Tracks)for(const t of D.tracks){g.strokeStyle='#6fb7ff';g.lineWidth=2.5;g.beginPath();t.p.forEach(([a,b],i)=>{const[x,y]=pt(a,b);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+  if(on.Radiation)for(const R of D.rads)for(let l=0;l<4;l++)for(const p of R.p)if(p.lvl==l){const[x,y]=pt(p.lat,p.lon);if(x<-9||y<-9||x>w+9||y>h+9)continue;dot(x,y,3+l*1.6,RAD[l]);hits.push({x,y,r:l?16:8,k:'rad',o:p})}
+  if(on.Caves)for(const c of D.caves)if(c.lat!=null){const k=M*Math.cos(c.lat*Math.PI/180),P=p=>pt(c.lat+p[1]/M,c.lon+p[0]/k);g.strokeStyle='#d9b06a';g.lineWidth=2;g.beginPath();for(const s of c.S){const a=P(c.P[s.a]||[0,0,0]),b=P(c.P[s.b]);g.moveTo(...a);g.lineTo(...b)}g.stroke();const[x,y]=P([0,0]);g.fillStyle='#d9b06a';g.beginPath();g.moveTo(x-9,y+7);g.lineTo(x+9,y+7);g.lineTo(x,y-9);g.fill();hits.push({x,y,r:22,k:'cave',o:c});label('Cave '+c.f.replace(/\D/g,''),x,y,used)}
+  if(on.Spots)for(const o of D.ways){const[x,y]=pt(o.lat,o.lon);g.fillStyle='#7be0c0';g.fillRect(x-6,y-6,12,12);hits.push({x,y,r:22,k:'way',o});label(o.name,x,y,used)}
+  if(on.Finds)for(const o of D.finds)if(o.lat!=null){const[x,y]=pt(o.lat,o.lon);dot(x,y,8,'#ff9f2e','#12100d');hits.push({x,y,r:22,k:'find',o});label(o.name||o.minerals||o.kind,x,y,used)}
+  if(now.fix){const[x,y]=pt(now.lat,now.lon);dot(x,y,9,'#fff','#2b7bff');dot(x,y,5,'#2b7bff')}
+  bar(step,step*V.s,h);g.fillText('N \u2191',w-34,h-16);
+}
+function bar(m,px,h){g.strokeStyle='#f3ede2';g.lineWidth=2;g.beginPath();g.moveTo(14,h-18);g.lineTo(14,h-12);g.lineTo(14+px,h-12);g.lineTo(14+px,h-18);g.stroke();g.fillStyle='#f3ede2';g.font='13px system-ui';g.fillText(m>=1000?m/1000+' km':m+' m',20,h-20)}
+function drawCave(w,h){const c=cave,pts=Object.values(c.P);let mid=[0,1,2].map(i=>(Math.min(...pts.map(p=>p[i]))+Math.max(...pts.map(p=>p[i])))/2),R=Math.max(3,...pts.map(p=>Math.hypot(p[0]-mid[0],p[1]-mid[1],p[2]-mid[2])));
+  const s=Math.min(w,h-60)*.42/R*rot.z,ca=Math.cos(rot.a),sa=Math.sin(rot.a),cb=Math.cos(rot.b),sb=Math.sin(rot.b),lo=Math.min(...pts.map(p=>p[2])),hi=Math.max(...pts.map(p=>p[2]));
+  const P=p=>{const x=p[0]-mid[0],y=p[1]-mid[1],z=p[2]-mid[2],u=x*ca-y*sa,v=x*sa+y*ca;return[w/2+u*s,h/2-(v*sb+z*cb)*s]};const col=z=>{const t=hi>lo?(z-lo)/(hi-lo):1;return`hsl(${220-190*t} 80% 62%)`};
+  hits=[];const used=[];g.lineCap='round';for(const e of c.S){const a=c.P[e.a]||[0,0,0],b=c.P[e.b],A=P(a),B=P(b),q=g.createLinearGradient(...A,...B);q.addColorStop(0,col(a[2]));q.addColorStop(1,col(b[2]));g.strokeStyle=q;g.lineWidth=4;g.beginPath();g.moveTo(...A);g.lineTo(...B);g.stroke()}
+  const notes={};c.S.forEach(e=>{if(e.note)notes[e.b]=e.note});for(const k in c.P){const[x,y]=P(c.P[k]);dot(x,y,k=='0'?8:4,k=='0'?'#47e88a':'#f3ede2');if(k=='0'||notes[k])label(k=='0'?'Entrance':notes[k],x,y,used)}
+  const n=[1,2,5,10,20,50,100,200].find(n=>n*s>50)||500;bar(n,n*s,h);g.fillText('Drag to turn. Blue is deepest, orange highest',20,h-42)}
+// touch: one finger moves (or turns a cave), two fingers zoom
+const F=new Map();let moved=0,gap=0;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);F.set(e.pointerId,[e.clientX,e.clientY]);if(F.size==1)moved=0;gap=0};
+cv.onpointermove=e=>{const p=F.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];F.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+  if(F.size==1){if(cave){rot.a+=dx*.01;rot.b=Math.max(0,Math.min(1.57,rot.b+dy*.01))}else pan(dx,dy)}else if(F.size==2){const[a,b]=[...F.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoom(d/gap,(a[0]+b[0])/2,(a[1]+b[1])/2);gap=d}draw()};
+cv.onpointerup=cv.onpointercancel=e=>{F.delete(e.pointerId);gap=0;if(e.type=='pointerup'&&moved<8&&!F.size)tap(e.offsetX,e.offsetY)};
+cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY);draw()};
+function pan(dx,dy){V.lon-=dx/V.s/M/Math.cos(V.lat*Math.PI/180);V.lat+=dy/V.s/M}
+function zoom(k,x,y){if(cave){rot.z=Math.max(.3,Math.min(20,rot.z*k));return}const b=cv.getBoundingClientRect(),px=x-b.left-b.width/2,py=y-b.top-b.height/2,n=Math.max(1e-4,Math.min(60,V.s*k)),q=n/V.s;pan(-px*(q-1)/q*1,-py*(q-1)/q*1);V.s=n}
+function tap(x,y){let b=null,bd=1e9;for(const h of hits){const d=Math.hypot(h.x-x,h.y-y),pr=h.k=='rad'?9:0;if(d<h.r&&d+pr<bd){bd=d+pr;b=h}}b?open_(b.k,b.o):shut()}
+function shut(){$('#card').hidden=true}
+function far(la,lo){if(!now.fix)return'';const k=Math.cos(now.lat*Math.PI/180),x=(lo-now.lon)*M*k,y=(la-now.lat)*M,d=Math.hypot(x,y);return`<p><b>${d<1000?Math.round(d)+' m':(d/1000).toFixed(2)+' km'} ${BRG[Math.round(((Math.atan2(x,y)*180/Math.PI+360)%360)/45)%8]}</b> of the Cardputer</p>`}
+function open_(k,o){let t='',b='',act='';const p=(n,v)=>{if(v)b+=`<p>${esc(n)}: <b>${esc(v)}</b></p>`};
+  if(k=='find'){t=o.name||o.kind+' '+o.id;p('Kind',o.kind);p('When',o.when);p('Minerals',o.minerals);p('Vinegar',o.vinegar);p('Hardness',o.hardness);p('UV glow',o.uv);p('Radiation',o.radiation);p('Slope',o.slope_deg&&o.slope_deg+'\u00b0'+(o.slopes_to?' to '+o.slopes_to:''));p('Depth',o.depth);p('Note',o.note);if(o.voice)b+=`<audio controls preload=none style="width:100%;margin-top:8px" src="/f?p=${encodeURIComponent(o.voice[0]=='/'?o.voice:'/prospect/'+o.voice)}"></audio>`}
+  if(k=='way')t=o.name;if(k=='rad'){t=o.cpm+' cpm';p('Times background',o.x.toFixed(1));p('When',o.when);p('From',o.src=='typed'?'typed in':'counter')}
+  if(k=='cave'){t='Cave '+o.f.replace(/\D/g,'');p('Surveyed',Math.round(o.len)+' m, '+o.S.length+' shots');act='<button id=in3d>Look inside</button>'}
+  if(o.lat!=null){b+=far(o.lat,o.lon)+`<p>${o.lat.toFixed(5)}, ${o.lon.toFixed(5)}</p>`;act+=`<a class=btn href="geo:${o.lat},${o.lon}?q=${o.lat},${o.lon}">Open in maps app</a>`}else if(k=='find')b+='<p>No GPS fix for this one, so it\'s not on the map.</p>';
+  const c=$('#card');c.innerHTML=`<button id=x aria-label=Close>&#10005;</button><h2>${esc(t)}</h2>${b}<div class=row>${act}</div>`;c.hidden=false;$('#x').onclick=shut;if(k=='cave')$('#in3d').onclick=()=>inside(o)}
+function inside(c){cave=c;rot={a:.5,b:.6,z:1};show('map');$('#title').textContent='Cave '+c.f.replace(/\D/g,'');$('#layers').hidden=true;$('#layers').style.display='none'}
+function layers(){const n={Finds:D.finds.length,Spots:D.ways.length,Tracks:D.tracks.length,Radiation:D.rads.length,Caves:D.caves.length};$('#layers').innerHTML='';for(const k in on)if(n[k]){const b=document.createElement('button');b.textContent=k;b.setAttribute('aria-pressed',!!on[k]);b.onclick=()=>{on[k]=!on[k];layers();draw()};$('#layers').append(b)}}
+function show(p){page=p;shut();if(p!='map'){cave=null}if(!cave){$('#layers').style.display='flex';$('#title').textContent={map:'Map',finds:'Finds',caves:'Caves',files:'Files'}[p]}
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p==p));const L=$('#list');L.hidden=p=='map';L.innerHTML='';
+  const item=(t,s,f)=>{const b=document.createElement('button');b.className='item';b.innerHTML=esc(t)+(s?`<small>${esc(s)}</small>`:'');b.onclick=f;L.append(b)};
+  if(p=='finds'){if(!D.finds.length)L.innerHTML='<p>No finds yet. Log one in the Prospect app.</p>';[...D.finds].reverse().forEach(o=>item(o.name||o.kind+' '+o.id,[o.when,o.minerals,o.radiation].filter(Boolean).join('  \u00b7  '),()=>{if(o.lat!=null){show('map');V.lat=o.lat;V.lon=o.lon;V.s=Math.max(V.s,.6);draw()}open_('find',o)}))}
+  if(p=='caves'){if(!D.caves.length)L.innerHTML='<p>No surveys yet. Start one in the Cave app.</p>';D.caves.forEach(c=>item('Cave '+c.f.replace(/\D/g,''),Math.round(c.len)+' m surveyed, '+c.S.length+' shots',()=>inside(c)))}
+  if(p=='files'){const sec=(h,d,a)=>{if(!a||!a.length)return;L.insertAdjacentHTML('beforeend',`<h3>${h}</h3>`);a.forEach(f=>L.insertAdjacentHTML('beforeend',`<a class="btn item" download="${esc(f)}" href="/f?dl=1&p=${encodeURIComponent(d+f)}">${esc(f)}</a>`))};
+    L.innerHTML='<p>Tap to save to your phone. The .kml files open in Google Earth.</p>';const f=D.files;sec('Finds','/prospect/',(f.finds?['log.csv']:[]).concat(f.findmap?['log.kml']:[]));sec('Caves','/caves/',f.caves);sec('Radiation','/rad/',f.rad);sec('Tracks','/tracks/',f.tracks);sec('Saved spots','/motherlode/',f.ways?['waypoints.csv']:[])}
+  draw()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{cave=null;show(b.dataset.p)});
+$('#fit').onclick=()=>{if(cave){rot={a:.5,b:.6,z:1};draw()}else fit()};$('#me').onclick=()=>{if(cave){cave=null;show('map')}if(now.fix){V.lat=now.lat;V.lon=now.lon;V.s=Math.max(V.s,1);draw()}else $('#stat').textContent='No GPS fix yet'};
+async function poll(){try{now=await(await fetch('/now')).json();$('#stat').textContent=(now.fix?now.sats+' sats':'no GPS fix')+(now.cpm!=null?'  \u00b7  '+now.cpm+' cpm':'')+'  \u00b7  '+now.batt+'%';if(page=='map'&&!cave)draw()}catch(e){$('#stat').textContent='Lost the Cardputer'}setTimeout(poll,2000)}
+addEventListener('resize',draw);load().then(poll);
+</script></html>

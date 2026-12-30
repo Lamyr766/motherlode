@@ -12,7 +12,7 @@ Log finds to a map, measure a shaft with a rock, survey a cave and get the way b
 > **Motherlode is not a safety device.** It can't detect bad air, which kills without warning in old mines and caves. Carry a proper gas meter, tell someone when you'll be back, and never trust your life to a depth, a map or a route from this firmware. The first aid notes in Library are a reminder, not training. Tracker check can miss a tag, so finding nothing doesn't prove there isn't one. Get permission before entering any site. Many old mines are closed for good reason.
 
 > [!NOTE]
-> **Status: early alpha.** On a real Cardputer ADV, version 0.9.6 passed its whole Self Test: screen, keys, speaker, mic, motion sensor, SD card, WiFi, Bluetooth and infrared. Camera has worked on real hardware too. Most other apps have had little testing outside the simulator, including Map, Radar, Studs, Sun and moon, and Tracker check. GPS and Mesh haven't been tried with the real cap yet. Please report what breaks.
+> **Status: early alpha.** On a real Cardputer ADV, version 0.9.6 passed its whole Self Test: screen, keys, speaker, mic, motion sensor, SD card, WiFi, Bluetooth and infrared. 0.9.7 is up and running on it too. Camera has worked on real hardware too. Most other apps have had little testing outside the simulator, including Map, Radar, Studs, Sun and moon, and Tracker check. GPS and Mesh haven't been tried with the real cap yet. Please report what breaks.
 
 ## Field apps
 
@@ -32,6 +32,21 @@ Log finds to a map, measure a shaft with a rock, survey a cave and get the way b
 | **Camera** | Live video from an ESP32-CAM, a phone, a Raspberry Pi or the rover, with zoom, photos and a motion watch. |
 | **GPS** | Position, saved spots with an arrow back to them, GPX tracks. |
 | **Mesh** | Off-grid text chat on Meshtastic's public LongFast channel. |
+
+![Menu and newer apps](docs/apps.png)
+
+## Desk apps
+
+| App | What it does |
+|---|---|
+| **To-do** | A tick list, saved as a plain text file. |
+| **Calendar** | Month view with repeating events. Start an event with a time, like `9:30 Dentist` or `14h30 Dentist`, and it rings in any app, as long as the Cardputer is on. |
+| **Contacts** | Imports the `.vcf` file your phone or Google exports, and shows a contact as a QR code a phone can scan. |
+| **Login codes** | The 6-digit codes that change every 30 seconds (TOTP). Locked with a password that is never stored. Keep your phone's app too: a lost password can't be recovered. |
+| **QR code** | Turns text, your WiFi login or your GPS position into a code a phone can scan. |
+| **Units** | Length, weight (troy ounces and carats too), ore grade, temperature, volume, area, speed, pressure, torque, power and radiation. |
+| **Sketch** | Draw a site plan with lines, boxes, circles and labels. Saves `.bmp` pictures. |
+| **Tuner** | Instrument tuner and metronome. |
 
 ## Everything else
 
@@ -64,10 +79,10 @@ SSH, Network scan, BT Keys (Bluetooth keyboard), Pi Term (serial console), Bidul
 ## Keys
 
 - **G0 button**: home, from anywhere
-- **Menu**: arrows and Enter, 1-9, or type the first letters of an app
+- **Menu**: apps are in groups. Arrows and Enter, 1-9, or just type the first letters of an app from anywhere in the menu. **Recent** holds the last nine you used and **All apps** has everything. G0 or the back key returns to the groups.
 - **Back key (top left)**: back. While typing, it's Fn + that key
 - **opt**: tap for a 2x magnifier in any app, tap again to turn it off. Hold opt and press the arrows to look around. (In BT Keys, opt is the Windows key instead.)
-- **Ctrl + arrows** in the menu: move an app to a new spot
+- **Ctrl + arrows** in the menu: move an app to a new spot in its group
 
 ## Make it yours
 
@@ -88,6 +103,9 @@ For your own boot picture, put a 240x135 `boot.png` or `boot.jpg` in `/motherlod
 | `/rad` | One `.csv` and one `.kml` per walk |
 | `/library` | Your own `.txt`, `.md`, `.csv` or `.log` files for Library |
 | `/maps` | Offline maps, `.mlm`, from `tools/mapmaker.html` |
+| `/sketches` | Drawings from Sketch |
+| `/contacts.vcf` | Contacts to import. The original isn't changed. |
+| `/otp.txt` | `otpauth://` links to import into Login codes, one per line. Delete it afterwards: anyone who reads it can make your codes. |
 | `/photos` | Pictures saved from Camera |
 | `/tracks`, `/rec` | GPX tracks and recordings |
 | `/music` | MP3 and WAV files |

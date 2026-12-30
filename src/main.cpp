@@ -41,7 +41,7 @@
 #include <vector>
 #include "text.h"
 
-#define MOTHERLODE_VERSION "0.9.6"
+#define MOTHERLODE_VERSION "0.9.7"
 
 // ---------- pins (Cardputer ADV) ----------
 static const int SD_SCK = 40, SD_MISO = 39, SD_MOSI = 14, SD_CS = 12;
@@ -69,6 +69,7 @@ struct Key {
 
 struct App {
   const char* name;
+  uint8_t group;  // which menu group it lives in, see GROUPS
   uint16_t color;
   bool keepAwake;
   void (*enter)();
@@ -440,6 +441,9 @@ static void termKey(const Key& k) {
 #include "app_sky.h"
 #include "app_tracker.h"
 #include "app_library.h"
+#include "app_desk.h"
+#include "app_codes.h"
+#include "app_studio.h"
 #include "app_map.h"
 #include "app_minerals.h"
 #include "app_rover.h"
@@ -722,47 +726,55 @@ static void sysKey(const Key& k) {
 // ================= app list =================
 static void nop() {}
 const App APPS[] = {
-    {"Mesh", 0x07F9, false, meshEnter, meshTick, meshKey, meshLeave},
-    {"SSH", GOOD, true, sshEnter, sshTick, sshKey, sshLeave},
-    {"Bidule", 0x07FF, true, biEnter, biTick, biKey, biLeave},
-    {"Map", 0x97E0, true, mpEnter, mpTick, mpKey, mpLeave},
-    {"GPS", 0x97E0, true, gpsEnter, gpsTick, gpsKey, nop},
-    {"Prospect", 0xDD24, true, plEnter, plTick, plKey, plLeave},
-    {"Shaft", 0x9CD3, true, dpEnter, dpTick, dpKey, dpLeave},
-    {"Cave", 0xA534, false, cvEnter, cvTick, cvKey, nop},
-    {"Rad map", 0xFFE0, true, radEnter, radTick, radKey, radLeave},
-    {"Minerals", 0xDD24, false, mnEnter, mnTick, mnKey, nop},
-    {"Camera", 0x5E1F, true, cmEnter, cmTick, cmKey, cmLeave},
-    {"Rover", 0xC618, true, rvEnter, rvTick, rvKey, rvLeave},
-    {"Phone map", 0x7E5F, true, phEnter, phTick, phKey, phLeave},
-    {"Music", 0xFC9F, false, muEnter, muTick, muKey, muLeave},
-    {"Remote", 0xFBE0, false, irEnter, irTick, irKey, irLeave},
-    {"Notes", 0xFFE0, false, noteLoad, noteTick, noteKey, nop},
-    {"Calc", 0xFD20, false, nop, caTick, caKey, nop},
-    {"Pi Face", 0x07FF, true, pfEnter, pfTick, pfKey, pfLeave},
-    {"Weather", 0x5E1F, false, wxEnter, wxTick, wxKey, wxLeave},
-    {"Person", 0xFB56, true, finEnter, finTick, finKey, finLeave},
-    {"BT Keys", 0x5E1F, true, kbEnter, kbTick, kbKey, kbLeave},
-    {"Pi Term", GOOD, true, termEnter, termTick, termKey, termLeave},
-    {"Network", 0x05FF, false, lanEnter, lanTick, lanKey, lanLeave},
-    {"Files", 0xFFE0, false, fEnter, fTick, fKey, nop},
-    {"Share", 0x5E1F, true, shEnter, shTick, shKey, shLeave},
-    {"Clock", FG, true, clEnter, clTick, clKey, clLeave},
-    {"Record", BAD, true, recEnter, recTick, recKey, recLeave},
-    {"Games", 0xA81F, true, gmEnter, gmTick, gmKey, gmLeave},
-    {"Library", 0x9E7F, false, lbEnter, lbTick, lbKey, lbLeave},
-    {"Sun and moon", 0xFE8C, true, skEnter, skTick, skKeyDown, nop},
-    {"Tracker check", 0xF9A6, true, tkEnter, tkTick, tkKey, tkLeave},
-    {"Studs", 0xC48C, true, sdEnter, sdTick, sdKey, sdLeave},
-    {"Level", 0xF81F, true, lvlEnter, lvlTick, lvlKey, nop},
-    {"Spectrum", BAD, true, specEnter, specTick, specKey, specLeave},
-    {"Torch", FG, true, toEnter, toTick, toKey, toLeave},
-    {"BT Scan", 0x5E1F, false, bsEnter, bsTick, bsKey, bsLeave},
-    {"WiFi", 0x05FF, false, wifiEnter, wifiTick, wifiKey, wifiLeave},
-    {"Settings", 0xFD20, false, nop, setTick, setKey, nop},
-    {"Update", GOOD, true, upEnter, upTick, upKey, upLeave},
-    {"Self Test", GOOD, true, stEnter, stTick, stKey, stLeave},
-    {"System", DIM, false, sysEnter, sysTick, sysKey, nop},
+    {"Mesh", 3, 0x07F9, false, meshEnter, meshTick, meshKey, meshLeave},
+    {"SSH", 3, GOOD, true, sshEnter, sshTick, sshKey, sshLeave},
+    {"Bidule", 6, 0x07FF, true, biEnter, biTick, biKey, biLeave},
+    {"Map", 1, 0x97E0, true, mpEnter, mpTick, mpKey, mpLeave},
+    {"GPS", 1, 0x97E0, true, gpsEnter, gpsTick, gpsKey, nop},
+    {"Prospect", 1, 0xDD24, true, plEnter, plTick, plKey, plLeave},
+    {"Shaft", 1, 0x9CD3, true, dpEnter, dpTick, dpKey, dpLeave},
+    {"Cave", 1, 0xA534, false, cvEnter, cvTick, cvKey, nop},
+    {"Rad map", 1, 0xFFE0, true, radEnter, radTick, radKey, radLeave},
+    {"Minerals", 1, 0xDD24, false, mnEnter, mnTick, mnKey, nop},
+    {"Camera", 6, 0x5E1F, true, cmEnter, cmTick, cmKey, cmLeave},
+    {"Rover", 6, 0xC618, true, rvEnter, rvTick, rvKey, rvLeave},
+    {"Phone map", 1, 0x7E5F, true, phEnter, phTick, phKey, phLeave},
+    {"Music", 5, 0xFC9F, false, muEnter, muTick, muKey, muLeave},
+    {"Remote", 6, 0xFBE0, false, irEnter, irTick, irKey, irLeave},
+    {"Notes", 4, 0xFFE0, false, noteLoad, noteTick, noteKey, nop},
+    {"Calc", 4, 0xFD20, false, nop, caTick, caKey, nop},
+    {"Pi Face", 6, 0x07FF, true, pfEnter, pfTick, pfKey, pfLeave},
+    {"Weather", 1, 0x5E1F, false, wxEnter, wxTick, wxKey, wxLeave},
+    {"Person", 2, 0xFB56, true, finEnter, finTick, finKey, finLeave},
+    {"BT Keys", 6, 0x5E1F, true, kbEnter, kbTick, kbKey, kbLeave},
+    {"Pi Term", 3, GOOD, true, termEnter, termTick, termKey, termLeave},
+    {"Network", 3, 0x05FF, false, lanEnter, lanTick, lanKey, lanLeave},
+    {"Files", 4, 0xFFE0, false, fEnter, fTick, fKey, nop},
+    {"Share", 3, 0x5E1F, true, shEnter, shTick, shKey, shLeave},
+    {"Clock", 4, FG, true, clEnter, clTick, clKey, clLeave},
+    {"Record", 5, BAD, true, recEnter, recTick, recKey, recLeave},
+    {"Games", 5, 0xA81F, true, gmEnter, gmTick, gmKey, gmLeave},
+    {"Library", 1, 0x9E7F, false, lbEnter, lbTick, lbKey, lbLeave},
+    {"Sun and moon", 1, 0xFE8C, true, skEnter, skTick, skKeyDown, nop},
+    {"Tracker check", 2, 0xF9A6, true, tkEnter, tkTick, tkKey, tkLeave},
+    {"To-do", 4, 0xFFE0, false, tdEnter, tdTick, tdKey, nop},
+    {"Calendar", 4, 0xF9A6, false, cdEnter, cdTick, cdKey, cdLeave},
+    {"Contacts", 4, 0x97E0, false, ctEnter, ctTick, ctKey, ctLeave},
+    {"QR code", 4, FG, true, qrEnter, qrTick, qrKey, nop},
+    {"Units", 4, 0xFD20, false, nop, ucTick, ucKey, nop},
+    {"Login codes", 4, GOOD, false, otEnter, otTick, otKey, otLeave},
+    {"Tuner", 5, 0xFC9F, true, tnEnter, tnTick, tnKey, tnLeave},
+    {"Sketch", 4, 0xF81F, true, drEnter, drTick, drKey, drLeave},
+    {"Studs", 2, 0xC48C, true, sdEnter, sdTick, sdKey, sdLeave},
+    {"Level", 2, 0xF81F, true, lvlEnter, lvlTick, lvlKey, nop},
+    {"Spectrum", 2, BAD, true, specEnter, specTick, specKey, specLeave},
+    {"Torch", 1, FG, true, toEnter, toTick, toKey, toLeave},
+    {"BT Scan", 2, 0x5E1F, false, bsEnter, bsTick, bsKey, bsLeave},
+    {"WiFi", 3, 0x05FF, false, wifiEnter, wifiTick, wifiKey, wifiLeave},
+    {"Settings", 7, 0xFD20, false, nop, setTick, setKey, nop},
+    {"Update", 7, GOOD, true, upEnter, upTick, upKey, upLeave},
+    {"Self Test", 7, GOOD, true, stEnter, stTick, stKey, stLeave},
+    {"System", 7, DIM, false, sysEnter, sysTick, sysKey, nop},
 };
 const int APP_COUNT = sizeof(APPS) / sizeof(APPS[0]);
 
@@ -773,7 +785,15 @@ static void ordLoad() {  // saved by name, so an update that adds apps doesn't s
   for (int i = 0; i < APP_COUNT; i++) if (!used[i]) ord[n++] = i;
 }
 static void ordSave() { String s; for (uint8_t i : ord) s += String(APPS[i].name) + ","; prefs.putString("order", s); }
-static void openApp(int i) { current = i; dirty = true; holding = false; APPS[i].enter(); }
+// The menu opens on groups. 0 is the apps you used last and the end one is everything.
+static const struct { const char* name; uint16_t color; } GROUPS[] = {{"Recent", 0xFFFF}, {"Outdoors", 0x97E0}, {"Find", 0xFB56}, {"Connect", 0x07F9}, {"Desk", 0xFFE0}, {"Media", 0xFC9F}, {"Gadgets", 0x5E1F}, {"System", 0xFD20}, {"All apps", 0x8C71}};
+static const int GRP_N = sizeof(GROUPS) / sizeof(GROUPS[0]); static int mGrp = -1, mGrpSel = 1; static String mRecent;  // mGrp -1 = showing the groups
+static std::vector<uint8_t> menuList(int g) {  // positions in ord
+  std::vector<uint8_t> v; if (g) { for (int i = 0; i < APP_COUNT; i++) if (g == GRP_N - 1 || APPS[ord[i]].group == g) v.push_back(i); return v; }
+  String s = mRecent; while (s.length()) { int c = s.indexOf(','); if (c < 0) break; String nm = s.substring(0, c); s = s.substring(c + 1); for (int i = 0; i < APP_COUNT; i++) if (nm == APPS[ord[i]].name) v.push_back(i); } return v;
+}
+static void menuUsed(int i) { String nm = String(APPS[i].name) + ",", o = nm, s = mRecent; for (int n = 1; n < 9 && s.length();) { int c = s.indexOf(','); if (c < 0) break; String t = s.substring(0, c + 1); s = s.substring(c + 1); if (t != nm) { o += t; n++; } } if (o != mRecent) { mRecent = o; prefs.putString("recent", o); } }
+static void openApp(int i) { menuUsed(i); current = i; dirty = true; holding = false; APPS[i].enter(); }
 static void openByName(void (*enter)()) { goHome(); for (int i = 0; i < APP_COUNT; i++) if (APPS[ord[i]].enter == enter) { selected = i; openApp(ord[i]); return; } }
 static void openSsh() { openByName(sshEnter); }
 static void goHome() {
@@ -785,71 +805,48 @@ static void goHome() {
 }
 
 // ================= menu =================
+static void menuTile(int c, int r, const char* name, uint16_t color, bool sel, int badge) {
+  int tw = bigText ? 116 : 76, x = 3 + c * (tw + 3), y = TOP + 1 + r * 36, tx = x + (bigText ? 14 : 26), room = x + tw - 1 - tx; String a = name, b;
+  cv.fillRoundRect(x, y, tw, 33, 6, sel ? color : PANEL);
+  if (bigText) { cv.fillRoundRect(x + 4, y + 6, 5, 21, 2, sel ? BG : color); cv.setFont(&fonts::DejaVu18); }
+  else { cv.setTextDatum(middle_center); cv.setTextColor(sel ? BG : color); cv.setFont(&fonts::Font4); cv.drawString(a.substring(0, 1), x + 13, y + 18); cv.setFont(&fonts::Font0); }
+  int sp = a.lastIndexOf(' '); if (cv.textWidth(a.c_str()) > room && sp > 0) { b = a.substring(sp + 1); a = a.substring(0, sp); if (bigText) cv.setFont(&fonts::DejaVu12); }
+  cv.setTextColor(sel ? BG : FG); cv.setTextDatum(middle_left); int d = b.length() ? bigText ? 7 : 5 : 0; cv.drawString(fitPx(a, room), tx, y + 17 - d); if (d) cv.drawString(fitPx(b, room), tx, y + 17 + d); cv.setFont(&fonts::Font0);
+  if (badge) { char t[8]; snprintf(t, sizeof t, "%d", std::min(99, badge)); cv.fillCircle(x + tw - 9, y + 8, 7, BAD); cv.setTextColor(FG); cv.setTextDatum(middle_center); cv.drawString(t, x + tw - 8, y + 9); } cv.setTextDatum(top_left);
+}
 static void menuTick() {
   static uint32_t last = 0;
   if (!dirty && millis() - last < 5000) return;
-  dirty = false;
-  last = millis();
-  header(muPlaying ? "Motherlode  >" : "Motherlode", ACC);
-  int cols = bigText ? 2 : 3, page = cols * 3, top = selected / page * page, tw = bigText ? 116 : 76;
-  for (int p = top; p < APP_COUNT && p < top + page; p++) {
-    const App& a = APPS[ord[p]];
-    int c = (p - top) % cols, r = (p - top) / cols, x = 3 + c * (tw + 3), y = TOP + 1 + r * 36;
-    bool sel = p == selected;
-    cv.fillRoundRect(x, y, tw, 33, 6, sel ? a.color : PANEL);
-    if (bigText) {
-      cv.fillRoundRect(x + 4, y + 6, 5, 21, 2, sel ? BG : a.color);
-      cv.setFont(&fonts::DejaVu18);
-    } else {
-      cv.setTextDatum(middle_center);
-      cv.setTextColor(sel ? BG : a.color);
-      cv.setFont(&fonts::Font4);
-      cv.drawString(String(a.name[0]), x + 13, y + 18);
-      cv.setFont(&fonts::Font0);
-    }
-    cv.setTextColor(sel ? BG : FG);
-    cv.setTextDatum(middle_left);
-    cv.drawString(a.name, x + (bigText ? 14 : 26), y + 17);
-    cv.setFont(&fonts::Font0);
-    if (a.enter == meshEnter && meshUnread) {
-      char b[8]; snprintf(b, sizeof b, "%d", std::min(99, meshUnread));
-      cv.fillCircle(x + tw - 9, y + 8, 7, BAD); cv.setTextColor(FG); cv.setTextDatum(middle_center); cv.drawString(b, x + tw - 8, y + 9);
-    }
-    cv.setTextDatum(top_left);
+  dirty = false; last = millis(); int cols = bigText ? 2 : 3, page = cols * 3; char b[48];
+  if (mGrp < 0) {
+    header(muPlaying ? "Motherlode  >" : "Motherlode", ACC); int top = mGrpSel / page * page; for (int p = top; p < GRP_N && p < top + page; p++) menuTile((p - top) % cols, (p - top) / cols, GROUPS[p].name, GROUPS[p].color, p == mGrpSel, p == 3 ? meshUnread : 0);
+    if (bigText) { snprintf(b, sizeof b, "Enter open, or type an app's name  %d/%d", mGrpSel / page + 1, (GRP_N + page - 1) / page); footer(b); } else footer("Enter open, or type an app's name"); push(); return;
   }
-  char pg[48]; snprintf(pg, sizeof pg, "Enter open, or type its name     %d/%d", selected / page + 1, (APP_COUNT + page - 1) / page);
-  footer(pg);
-  push();
+  header((String(GROUPS[mGrp].name) + (muPlaying ? "  >" : "")).c_str(), GROUPS[mGrp].color); auto v = menuList(mGrp); int at = 0; for (int i = 0; i < (int)v.size(); i++) if (v[i] == selected) at = i; int top = at / page * page;
+  for (int p = top; p < (int)v.size() && p < top + page; p++) { const App& a = APPS[ord[v[p]]]; menuTile((p - top) % cols, (p - top) / cols, a.name, a.color, p == at, a.enter == meshEnter ? meshUnread : 0); }
+  if (v.empty()) { cv.setTextColor(DIM); cv.drawString("The apps you use last show up here.", 6, 50); } int pages = ((int)v.size() + page - 1) / page; if (pages > 1) snprintf(b, sizeof b, "Enter open   ` groups            %d/%d", at / page + 1, pages); else strcpy(b, "Enter open   ` groups"); footer(b); push();
 }
+static void menuGo(int g) { mGrp = mGrpSel = g; auto v = menuList(g); if (v.size() && std::find(v.begin(), v.end(), (uint8_t)selected) == v.end()) selected = v[0]; if (!g && v.size()) selected = v[0]; }
 static void menuKey(const Key& k) {
-  dirty = true;
-  if (k.ch >= '1' && k.ch <= '9') { int page = bigText ? 6 : 9, i = selected / page * page + k.ch - '1'; if (k.ch - '1' < page && i < APP_COUNT) { selected = i; openApp(ord[i]); } return; }
-  static String typed; static uint32_t typedAt = 0;  // type the first letters of an app to jump to it
-  if (isalpha((uint8_t)k.ch) || (k.ch == ' ' && typed.length())) {
-    if (millis() - typedAt > 1200) typed = "";
+  dirty = true; int cols = bigText ? 2 : 3, page = cols * 3;
+  static String typed; static uint32_t typedAt = 0;  // type the first letters of an app to jump to it, from anywhere in the menu
+  bool more = typed.length() && millis() - typedAt < 1200;
+  if (isalpha((uint8_t)k.ch) || (more && (k.ch == ' ' || k.ch == '-'))) {
+    if (!more) typed = "";
     typedAt = millis(); typed += (char)tolower(k.ch);
     for (int t = 0; t < 2; t++) {
-      for (int i = 0; i < APP_COUNT; i++) if (!strncasecmp(APPS[ord[i]].name, typed.c_str(), typed.length())) { selected = i; return; }
+      for (int i = 0; i < APP_COUNT; i++) if (!strncasecmp(APPS[ord[i]].name, typed.c_str(), typed.length())) { selected = i; if (mGrp != GRP_N - 1) mGrp = mGrpSel = APPS[ord[i]].group; return; }
       typed = String((char)tolower(k.ch));
     }
-    typed = "";
-    return;
+    typed = ""; return;
   }
-  int n = selected, cols = bigText ? 2 : 3;
-  switch (navCode(k)) {
-    case K_LEFT: n--; break;
-    case K_RIGHT: n++; break;
-    case K_UP: n -= cols; break;
-    case K_DOWN: n += cols; break;
-    case K_ENTER: openApp(ord[selected]); return;
-  }
-  if (n < 0 || n >= APP_COUNT || n == selected) return;
-  if (k.ctrl) {  // Ctrl + arrows carries the app along
-    uint8_t a = ord[selected]; int d = n > selected ? 1 : -1;
-    for (int i = selected; i != n; i += d) ord[i] = ord[i + d];
-    ord[n] = a; ordSave();
-  }
-  selected = n;
+  typed = ""; int n = navCode(k), step = n == K_LEFT ? -1 : n == K_RIGHT ? 1 : n == K_UP ? -cols : n == K_DOWN ? cols : 0, num = k.ch >= '1' && k.ch <= '9' ? k.ch - '1' : -1;
+  if (mGrp < 0) { int g = mGrpSel + step; if (num >= 0 && num < page) { int p = mGrpSel / page * page + num; if (p < GRP_N) menuGo(p); return; } if (g >= 0 && g < GRP_N) mGrpSel = g; if (n == K_ENTER) menuGo(mGrpSel); return; }
+  if (n == K_ESC || n == K_BKSP) { mGrp = -1; return; } auto v = menuList(mGrp); if (v.empty()) return; int at = 0; for (int i = 0; i < (int)v.size(); i++) if (v[i] == selected) at = i;
+  if (num >= 0) { int p = at / page * page + num; if (num < page && p < (int)v.size()) { selected = v[p]; openApp(ord[selected]); } return; } if (n == K_ENTER) { selected = v[at]; openApp(ord[selected]); return; }
+  int to = at + step; if (!step || to < 0 || to >= (int)v.size()) return; int from = v[at], dst = v[to];
+  if (k.ctrl && mGrp) { uint8_t a = ord[from]; int d = dst > from ? 1 : -1; for (int i = from; i != dst; i += d) ord[i] = ord[i + d]; ord[dst] = a; ordSave(); }  // Ctrl + arrows carries the app along
+  selected = dst;
 }
 
 // ================= main =================
@@ -863,7 +860,7 @@ static bool wake() {  // returns true if this input only woke the screen
   return true;
 }
 static void sendKey(const Key& k) {
-  if (tmRing) { tmRing = false; dirty = true; return; }  // any key silences the timer
+  if (tmRing) { tmRing = false; noteBar = ""; dirty = true; return; }  // any key silences the timer
   if (current < 0) menuKey(k); else APPS[current].key(k);
 }
 
@@ -935,7 +932,7 @@ void setup() {
   M5Cardputer.Speaker.setVolume(volume);
   setupLoad();
   lookLoad();
-  ordLoad();
+  ordLoad(); mRecent = prefs.getString("recent", "");
   cv.setColorDepth(16);
   if (!cv.createSprite(W, H)) {
     M5Cardputer.Display.print("Out of memory");
@@ -975,13 +972,14 @@ void setup() {
 
 void loop() {
   M5Cardputer.update();
-  if (M5Cardputer.BtnA.wasPressed() && !wake()) { tmRing = false; goHome(); }
+  if (M5Cardputer.BtnA.wasPressed() && !wake()) { tmRing = false; noteBar = ""; if (current < 0) mGrp = -1; goHome(); }
   pollKeys();
   meshService();
   gpsService();
   radService();
   muService();
   clockService();
+  cdService();
   netTick();
   crashTrack();
   upSettled();

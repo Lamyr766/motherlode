@@ -39,7 +39,9 @@ static uint8_t luma(uint16_t c) {  // plain 565 -> 0..63. Pure colours are kept 
 #ifdef MOTHERLODE_SIM
 static uint16_t simDisp[H][W];
 #endif
+static String noteBar;  // a reminder, drawn over whatever app is open
 static void push() {
+  if (noteBar.length()) { cv.setFont(&fonts::Font2); cv.setTextDatum(top_left); cv.fillRect(0, 0, W, 34, 0xF800); cv.setTextColor(0xFFFF); cv.drawString(noteBar, 5, 1); cv.setFont(&fonts::Font0); cv.drawString("Press any key", 5, 22); }
   int lk = dimmed && saver && look == LOOK_SUN ? LOOK_COLOR : look;
   if (!zoomOn && lk == LOOK_COLOR) {
     cv.pushSprite(0, 0);

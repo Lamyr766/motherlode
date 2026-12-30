@@ -1,11 +1,12 @@
 // GPS on the LoRa cap: position, waypoints with a compass arrow back, and GPX track logging.
 #pragma once
+#include "trail.h"
 static TinyGPSPlus gps;
 static bool gpsUp = false, trackOn = false;
 struct Way { String name; double lat, lon; };
 static std::vector<Way> ways;
 static int gpsPage = 0, waySel = 0;
-static String gpsMsg, wayDraft; static bool wayNaming = false, gpsShare = false;
+static String gpsMsg, wayDraft; static bool wayNaming = false, gpsShare = false, wayAsk = false;
 static double trkLat = 0, trkLon = 0, trkDist = 0; static uint32_t trkAt = 0, trkPts = 0; static String trkFile;
 static const char* GPX_TAIL = "</trkseg></trk></gpx>\n";
 static bool gpsFix() { return gps.location.isValid() && gps.location.age() < 5000; }
@@ -14,6 +15,7 @@ static void gpsStart() { if (!gpsUp) { Serial2.setRxBufferSize(1024); Serial2.be
 static void gpsLoadWays() {
   ways.clear();
   if (!mountSd()) return;
+  if (!SD.exists("/motherlode/waypoints.csv") && SD.exists("/motherlode/way.tmp")) SD.rename("/motherlode/way.tmp", "/motherlode/waypoints.csv");
   File f = SD.open("/motherlode/waypoints.csv");
   while (f && f.available() && ways.size() < 200) {
     String s = f.readStringUntil('\n'); s.trim();
@@ -48,6 +50,38 @@ static void trkToggle() {
   trackOn = trkWrite("<?xml version=\"1.0\"?>\n<gpx version=\"1.1\" creator=\"Motherlode\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n", true);
   gpsMsg = trackOn ? "Recording " + baseName(trkFile) : String("Can't write to SD");
 }
+// Breadcrumbs: kept by themselves whenever the GPS is on, so there's always a way back.
+static trail::Trail crumbs; static bool crumbHold = false, crumbReady = false; static uint32_t crumbAt = 0;
+static const char *CRUMB_FILE = "/motherlode/trail.csv", *CRUMB_OLD = "/motherlode/trail_old.csv";
+static void crumbNew() { crumbs = trail::Trail(); if (sdOk) { SD.remove(CRUMB_OLD); if (SD.exists(CRUMB_FILE)) SD.rename(CRUMB_FILE, CRUMB_OLD); } }
+static void crumbLoad() {
+  if (sdOk && !SD.exists(CRUMB_FILE) && SD.exists("/motherlode/trail.tmp")) SD.rename("/motherlode/trail.tmp", CRUMB_FILE);
+  crumbs = trail::Trail(); File f = mountSd() ? SD.open(CRUMB_FILE) : File(); if (!f) return;
+  while (f.available()) { String s = f.readStringUntil('\n'); int c = s.indexOf(','); if (c < 1) continue; double la = atof(s.substring(0, c).c_str()), lo = atof(s.substring(c + 1).c_str()); if (fabs(la) > 0.001 && fabs(la) <= 90 && fabs(lo) <= 180) crumbs.add({(int32_t)lround(la * 1e7), (int32_t)lround(lo * 1e7)}); }
+}
+// Picking the trail up again after a restart, or after walking back along part of it.
+static void crumbResume(const trail::P& q) {
+  if (crumbs.p.size() < 2) return; auto k = trail::back(crumbs.p, q, crumbs.gap);
+  if (k.off > 300) { crumbNew(); return; }                                                   // somewhere else: a new trip
+  if (k.off > 40 || trail::dist(crumbs.p.back(), q) < std::max(30.0f, crumbs.gap * 2)) return;  // still at the end of it
+  crumbs.p.resize(k.at + 1); if (!sdOk) return;                                              // part way back: drop the bit already walked back, so the way home stays simple
+  File f = SD.open("/motherlode/trail.tmp", FILE_WRITE); if (!f) return; bool ok = true; for (auto& p : crumbs.p) { char b[40]; snprintf(b, sizeof b, "%.6f,%.6f\n", p.la / 1e7, p.lo / 1e7); ok = ok && f.print(b) == strlen(b); } f.close();
+  if (!ok) { SD.remove("/motherlode/trail.tmp"); return; } SD.remove(CRUMB_OLD); SD.rename(CRUMB_FILE, CRUMB_OLD); SD.rename("/motherlode/trail.tmp", CRUMB_FILE);
+}
+static void crumbService() {
+  static bool held = false; if (crumbHold) { held = true; return; }
+  if (!gpsFix() || gps.hdop.hdop() > 4 || millis() - crumbAt < 2000) return; crumbAt = millis();
+  trail::P q = {(int32_t)lround(gps.location.lat() * 1e7), (int32_t)lround(gps.location.lng() * 1e7)};
+  if (!crumbReady) { crumbReady = true; crumbLoad(); held = true; }
+  if (held) { held = false; crumbResume(q); }
+  if (!crumbs.add(q) || !sdOk) return;
+  File f = SD.open(CRUMB_FILE, FILE_APPEND); if (f) { char b[40]; snprintf(b, sizeof b, "%.6f,%.6f\n", q.la / 1e7, q.lo / 1e7); f.print(b); f.close(); }
+}
+static bool wayDelete(int i) {  // writes a new file first, so a power cut can't lose the list
+  if (i < 0 || i >= (int)ways.size() || !mountSd()) return false; File f = SD.open("/motherlode/way.tmp", FILE_WRITE); if (!f) return false; bool ok = true;
+  for (int k = 0; k < (int)ways.size(); k++) { if (k == i) continue; char b[48]; snprintf(b, sizeof b, ",%.6f,%.6f\r\n", ways[k].lat, ways[k].lon); String s = ways[k].name + b; ok = ok && f.print(s) == s.length(); }
+  f.close(); if (!ok) { SD.remove("/motherlode/way.tmp"); return false; } SD.remove("/motherlode/waypoints.csv"); if (!SD.rename("/motherlode/way.tmp", "/motherlode/waypoints.csv")) return false; ways.erase(ways.begin() + i); return true;
+}
 static void gpsService() {
   if (!gpsUp) return;
   int n = 1024; while (n-- && Serial2.available()) gps.encode(Serial2.read());
@@ -58,6 +92,7 @@ static void gpsService() {
     timeval tv = {(time_t)((e * 146097L + yo * 365 + yo / 4 - yo / 100 + doy - 719468L) * 86400L + gps.time.hour() * 3600L + gps.time.minute() * 60 + gps.time.second()), 0};
     settimeofday(&tv, nullptr); timeSet = true;
   }
+  crumbService();
   if (trackOn && gpsFix() && gps.hdop.hdop() < 5 && millis() - trkAt > 2000) {
     double la = gps.location.lat(), lo = gps.location.lng(), d = trkPts ? TinyGPSPlus::distanceBetween(trkLat, trkLon, la, lo) : 0;
     if (!trkPts || d > 5) {
@@ -69,7 +104,7 @@ static void gpsService() {
     }
   }
 }
-static void gpsEnter() { gpsStart(); gpsLoadWays(); gpsMsg = ""; wayNaming = gpsShare = false; }
+static void gpsEnter() { gpsStart(); gpsLoadWays(); gpsMsg = ""; wayNaming = gpsShare = wayAsk = false; }
 static void gpsTick() {
   static uint32_t last = 0;
   if (!dirty && millis() - last < 250) return;
@@ -106,10 +141,11 @@ static void gpsTick() {
       cv.drawString(mv ? "up = ahead" : "up = north", cx, 112); cv.setTextDatum(top_left);
     }
   }
-  if (gpsShare) { cv.fillRect(0, 100, W, 35, PANEL); cv.setTextColor(ACC); cv.drawString("Post your exact position on the PUBLIC", 4, 104); cv.drawString("mesh channel?   y = yes   any key = no", 4, 116); }
+  if (wayAsk) { cv.fillRect(0, 100, W, 35, BAD); cv.setTextColor(FG); cv.drawString(("Delete " + fold(ways[waySel].name) + "?").substring(0, 38), 4, 105); cv.drawString("y = yes   any other key = no", 4, 119); }
+  else if (gpsShare) { cv.fillRect(0, 100, W, 35, PANEL); cv.setTextColor(ACC); cv.drawString("Post your exact position on the PUBLIC", 4, 104); cv.drawString("mesh channel?   y = yes   any key = no", 4, 116); }
   else if (wayNaming) { cv.fillRect(0, 108, W, 13, BG); cv.setTextColor(DIM); cv.drawString("Name this spot, then Enter", 4, 110); inputBar(wayDraft); }
   else if (gpsMsg.length()) { cv.setTextColor(ACC); cv.drawString(gpsMsg, 4, 114); }
-  if (!gpsShare && !wayNaming) footer("w save  t track  m mesh  Tab list  `");
+  if (!gpsShare && !wayNaming && !wayAsk) footer(gpsPage ? "w save   d delete   Tab GPS   ` back" : "w save  t track  m mesh  Tab list  `");
   push();
 }
 static void gpsKey(const Key& k) {
@@ -126,8 +162,10 @@ static void gpsKey(const Key& k) {
     else if (k.ch && !k.ctrl && wayDraft.length() < 30) wayDraft += k.ch;
     return;
   }
+  if (wayAsk) { wayAsk = false; if (k.ch == 'y') { gpsMsg = wayDelete(waySel) ? "Deleted" : "SD error, not deleted"; waySel = std::max(0, std::min(waySel, (int)ways.size() - 1)); } return; }
   gpsMsg = "";
-  if (k.code == K_TAB) gpsPage ^= 1;
+  if (gpsPage && k.ch == 'd' && waySel < (int)ways.size()) wayAsk = true;
+  else if (k.code == K_TAB) gpsPage ^= 1;
   else if (k.ch == 'w') { if (gpsFix()) { wayNaming = true; wayDraft = ""; } else gpsMsg = "Wait for a fix first"; }
   else if (k.ch == 't') trkToggle();
   else if (k.ch == 'm') { if (meshState != M_ON) gpsMsg = "Start the Mesh app first"; else if (gpsFix()) gpsShare = true; else gpsMsg = "Wait for a fix first"; }

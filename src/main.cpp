@@ -41,7 +41,7 @@
 #include <vector>
 #include "text.h"
 
-#define MOTHERLODE_VERSION "0.8"
+#define MOTHERLODE_VERSION "0.9.6"
 
 // ---------- pins (Cardputer ADV) ----------
 static const int SD_SCK = 40, SD_MISO = 39, SD_MOSI = 14, SD_CS = 12;
@@ -434,6 +434,13 @@ static void termKey(const Key& k) {
 #include "app_field.h"
 #include "app_cave.h"
 #include "app_rad.h"
+#include "app_radar.h"
+#include "app_studs.h"
+#include "app_camera.h"
+#include "app_sky.h"
+#include "app_tracker.h"
+#include "app_library.h"
+#include "app_map.h"
 #include "app_minerals.h"
 #include "app_rover.h"
 #include "app_piface.h"
@@ -507,7 +514,7 @@ static uint32_t lvlLast = 0;
 static void lvlEnter() {
   imuOk = M5.Imu.isEnabled();
   lvlFirst = true;
-  flipX = prefs.getBool("lfx", false); flipY = prefs.getBool("lfy", false); swapXY = prefs.getBool("lsw", false);
+  flipX = prefs.getBool("lfx", false); flipY = prefs.getBool("lfy2", false); swapXY = prefs.getBool("lsw", false);
   zx = prefs.getFloat("lzx", 0); zy = prefs.getFloat("lzy", 0);
 }
 static void lvlTick() {
@@ -524,7 +531,7 @@ static void lvlTick() {
   float s = lvlFirst ? 1.0f : 0.15f;  // smoothing
   lvlFirst = false;
   lx += (px - lx) * s; ly += (py - ly) * s;
-  float x = lx - zx, y = ly - zy;
+  float x = lx - zx, y = zy - ly;  // measured on a real ADV: +x points right, +y to the top edge. The bubble goes to the high side
   if (swapXY) std::swap(x, y);
   if (flipX) x = -x;
   if (flipY) y = -y;
@@ -555,7 +562,7 @@ static void lvlKey(const Key& k) {
   else if (k.ch == 'y') flipY = !flipY;
   else if (k.ch == 's') swapXY = !swapXY;
   else return;
-  prefs.putBool("lfx", flipX); prefs.putBool("lfy", flipY); prefs.putBool("lsw", swapXY);
+  prefs.putBool("lfx", flipX); prefs.putBool("lfy2", flipY); prefs.putBool("lsw", swapXY);
   prefs.putFloat("lzx", zx); prefs.putFloat("lzy", zy);
 }
 
@@ -700,8 +707,8 @@ static void sysKey(const Key& k) {
   int step = 0;
   switch (navCode(k)) {
     case K_ESC: goHome(); return;
-    case K_UP: setVolume(volume + 15); return;
-    case K_DOWN: setVolume(volume - 15); return;
+    case K_UP: setVolume(volume + 15); M5Cardputer.Speaker.tone(880, 80, 3); return;  // so you hear what you're changing
+    case K_DOWN: setVolume(volume - 15); M5Cardputer.Speaker.tone(880, 80, 3); return;
     case K_LEFT: step = -20; break;
     case K_RIGHT: step = 20; break;
     default: return;
@@ -718,21 +725,23 @@ const App APPS[] = {
     {"Mesh", 0x07F9, false, meshEnter, meshTick, meshKey, meshLeave},
     {"SSH", GOOD, true, sshEnter, sshTick, sshKey, sshLeave},
     {"Bidule", 0x07FF, true, biEnter, biTick, biKey, biLeave},
+    {"Map", 0x97E0, true, mpEnter, mpTick, mpKey, mpLeave},
     {"GPS", 0x97E0, true, gpsEnter, gpsTick, gpsKey, nop},
     {"Prospect", 0xDD24, true, plEnter, plTick, plKey, plLeave},
     {"Shaft", 0x9CD3, true, dpEnter, dpTick, dpKey, dpLeave},
     {"Cave", 0xA534, false, cvEnter, cvTick, cvKey, nop},
     {"Rad map", 0xFFE0, true, radEnter, radTick, radKey, radLeave},
     {"Minerals", 0xDD24, false, mnEnter, mnTick, mnKey, nop},
+    {"Camera", 0x5E1F, true, cmEnter, cmTick, cmKey, cmLeave},
     {"Rover", 0xC618, true, rvEnter, rvTick, rvKey, rvLeave},
     {"Phone map", 0x7E5F, true, phEnter, phTick, phKey, phLeave},
     {"Music", 0xFC9F, false, muEnter, muTick, muKey, muLeave},
-    {"Remote", 0xFBE0, false, irEnter, irTick, irKey, nop},
+    {"Remote", 0xFBE0, false, irEnter, irTick, irKey, irLeave},
     {"Notes", 0xFFE0, false, noteLoad, noteTick, noteKey, nop},
     {"Calc", 0xFD20, false, nop, caTick, caKey, nop},
     {"Pi Face", 0x07FF, true, pfEnter, pfTick, pfKey, pfLeave},
     {"Weather", 0x5E1F, false, wxEnter, wxTick, wxKey, wxLeave},
-    {"Person", 0xFB56, true, personEnter, personTick, personKey, personLeave},
+    {"Person", 0xFB56, true, finEnter, finTick, finKey, finLeave},
     {"BT Keys", 0x5E1F, true, kbEnter, kbTick, kbKey, kbLeave},
     {"Pi Term", GOOD, true, termEnter, termTick, termKey, termLeave},
     {"Network", 0x05FF, false, lanEnter, lanTick, lanKey, lanLeave},
@@ -741,6 +750,10 @@ const App APPS[] = {
     {"Clock", FG, true, clEnter, clTick, clKey, clLeave},
     {"Record", BAD, true, recEnter, recTick, recKey, recLeave},
     {"Games", 0xA81F, true, gmEnter, gmTick, gmKey, gmLeave},
+    {"Library", 0x9E7F, false, lbEnter, lbTick, lbKey, lbLeave},
+    {"Sun and moon", 0xFE8C, true, skEnter, skTick, skKeyDown, nop},
+    {"Tracker check", 0xF9A6, true, tkEnter, tkTick, tkKey, tkLeave},
+    {"Studs", 0xC48C, true, sdEnter, sdTick, sdKey, sdLeave},
     {"Level", 0xF81F, true, lvlEnter, lvlTick, lvlKey, nop},
     {"Spectrum", BAD, true, specEnter, specTick, specKey, specLeave},
     {"Torch", FG, true, toEnter, toTick, toKey, toLeave},

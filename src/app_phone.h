@@ -3,8 +3,9 @@
 #include "phone_page.h"
 static String phPass; static bool phUp = false, phFail = false; static int phStep = 0; static uint32_t phHits = 0; static int phSeen = 0;
 static const char* PH_SSID = "Motherlode";
+static const char *TEST_PATH = "/motherlode/selftest.txt", *CRASH_PATH = "/motherlode/crash.txt";
 static bool phMay(const String& p) {  // only field data, nothing with passwords in it
-  if (!cleanPath(p) || p.indexOf("//") >= 0) return false; if (p == "/motherlode/waypoints.csv") return true;
+  if (!cleanPath(p) || p.indexOf("//") >= 0) return false; if (p == "/motherlode/waypoints.csv" || p == TEST_PATH || p == CRASH_PATH) return true;
   static const char* DIR[] = {"/prospect/", "/caves/", "/rad/", "/tracks/"}; static const char* EXT[] = {".csv", ".kml", ".svx", ".th", ".gpx", ".wav"};
   bool d = false, e = false; for (auto x : DIR) d |= p.startsWith(x) && p.indexOf('/', strlen(x)) < 0; for (auto x : EXT) e |= p.endsWith(x); return d && e;
 }
@@ -13,7 +14,7 @@ static String phList(const char* dir, int most) {
   while (d && d.isDirectory() && n < most) { File f = d.openNextFile(); if (!f) break; String nm = baseName(f.name()); if (f.isDirectory() || !phMay(String(dir) + "/" + nm)) continue; String q; for (size_t i = 0; i < nm.length(); i++) if (nm[i] != '"' && nm[i] != '\\' && (uint8_t)nm[i] >= 32) q += nm[i]; o += (n++ ? ",\"" : "\"") + q + "\""; }
   return o + "]";
 }
-static String phLs() { return String("{\"finds\":") + (SD.exists(PL_CSV) ? "true" : "false") + ",\"findmap\":" + (SD.exists(PL_KML) ? "true" : "false") + ",\"ways\":" + (SD.exists("/motherlode/waypoints.csv") ? "true" : "false") + ",\"caves\":" + phList("/caves", 160) + ",\"rad\":" + phList("/rad", 80) + ",\"tracks\":" + phList("/tracks", 60) + "}"; }
+static String phLs() { return String("{\"reports\":[") + (SD.exists(TEST_PATH) ? "\"selftest.txt\"" : "") + (SD.exists(TEST_PATH) && SD.exists(CRASH_PATH) ? "," : "") + (SD.exists(CRASH_PATH) ? "\"crash.txt\"" : "") + "],\"finds\":" + (SD.exists(PL_CSV) ? "true" : "false") + ",\"findmap\":" + (SD.exists(PL_KML) ? "true" : "false") + ",\"ways\":" + (SD.exists("/motherlode/waypoints.csv") ? "true" : "false") + ",\"caves\":" + phList("/caves", 160) + ",\"rad\":" + phList("/rad", 80) + ",\"tracks\":" + phList("/tracks", 60) + "}"; }
 static String phNow() {
   char b[200]; int n = snprintf(b, sizeof b, "{\"fix\":%s,\"sats\":%d,\"batt\":%d", gpsFix() ? "true" : "false", (int)gps.satellites.value(), (int)M5Cardputer.Power.getBatteryLevel());
   if (gpsFix()) n += snprintf(b + n, sizeof b - n, ",\"lat\":%.6f,\"lon\":%.6f", gps.location.lat(), gps.location.lng());

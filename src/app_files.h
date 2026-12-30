@@ -121,10 +121,11 @@ static void shPut() {
   else if (shFile) { shFile.close(); shCount++; dirty = true; }
 }
 static void shStart() {
+  if (mountSd()) for (const char* d : {"/ir", "/library", "/maps", "/music"}) if (!SD.exists(d)) SD.mkdir(d);  // so there's always somewhere to send things
   web = new WebServer(80); const char* h[] = {"Authorization"}; web->collectHeaders(h, 1);
   web->on("/", HTTP_GET, shRoot); web->on("/get", HTTP_GET, shGet);
   web->on("/up", HTTP_POST, [] { if (!shAuth()) return; if (shFail) { web->send(500, "text/plain", "Upload failed. Is the SD card full?"); return; } web->sendHeader("Location", "/?d=" + urlEnc(web->hasArg("d") ? web->arg("d") : String("/"))); web->send(303); }, shPut);
-  web->begin();
+  web->begin(); MDNS.begin("motherlode");
 }
 static void shPoll() { if (web) web->handleClient(); }
 static void shStop() { if (web) { web->stop(); delete web; web = nullptr; } if (shFile) shFile.close(); }

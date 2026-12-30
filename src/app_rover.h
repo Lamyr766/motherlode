@@ -93,9 +93,10 @@ static void rvTick() {
     cv.setTextColor(rvYes("bump_hit") ? BAD : DIM); cv.drawString(x, 6, 89);
   }
   if (rvArmed) { cv.fillRect(0, 100, W, 22, 0x4000); cv.setTextColor(FG); snprintf(b, sizeof b, "%s  speed %d of 5", rvThrottle > 0 ? "FORWARD" : rvThrottle < 0 ? "BACK" : rvSteer != 0 ? "TURNING" : "hold an arrow key", rvSpeed); cv.drawString(b, 6, 103); cv.drawString(rvMsg.length() ? rvMsg : String("let go = stop   1-5 speed"), 6, 113); footer("SPACE = STOP    d = done driving"); }
-  else { if (rvMsg.length()) { cv.setTextColor(ACC); cv.drawString(rvMsg, 6, 112); } footer("SPACE stop d drive l i lights [ ] cam s"); }
+  else { if (rvMsg.length()) { cv.setTextColor(ACC); cv.drawString(rvMsg, 6, 112); } footer("SPC stop d drive v video l i light [] s"); }
   push();
 }
+static void cmRover(const String& ip, const String& net, const String& pass);
 static void rvOnce(const String& path, const String& body) { if (rvOnceReady || !rvBase.length()) return; rvOnceUrl = path; rvOnceBody = body; rvOnceReady = true; }
 static void rvKey(const Key& k) {
   dirty = true;
@@ -110,6 +111,7 @@ static void rvKey(const Key& k) {
   if (rvArmed) { if (k.ch == 'd' || k.ch == '`' || k.code == K_ESC || k.code == K_ENTER) rvDisarm("Stopped"); return; }
   if (navCode(k) == K_ESC) { goHome(); return; }
   if (k.ch == 'd') { if (!rvBase.length()) rvSay("No rover found yet"); else { rvArmed = true; rvFails = 0; rvMsg = ""; } }
+  else if (k.ch == 'v') { String ip = rvHost.length() ? rvHost : rvIp; if (!ip.length()) rvSay("No rover found yet"); else { String n = rvSsid.length() ? rvSsid : wifiSsid, p = rvSsid.length() ? rvPass : wifiPass; cmRover(ip, n, p); } }
   else if (k.ch == 's') { rvSetup = true; rvField = 0; }
   else if (k.ch == 'l') { rvLed = !rvLed; rvOnce(":5000/api/light", String("{\"led_on\":") + (rvLed ? "true}" : "false}")); rvSay(rvLed ? "Light on" : "Light off"); }
   else if (k.ch == 'i') { rvIr = !rvIr; rvOnce(":5000/api/light", String("{\"ir_on\":") + (rvIr ? "true}" : "false}")); rvSay(rvIr ? "Infrared on" : "Infrared off"); }

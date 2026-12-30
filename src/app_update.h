@@ -29,7 +29,7 @@ static const esp_partition_t* upSlot() {  // the spare slot, only if this is Mot
 }
 static bool upBegin(uint32_t size) {
   muStop(); upGot = 0; upSize = size; upMatch = 0; upSeen = false; upDone = false;
-  if (!upSlot()) { upMsg = "Needs one update over USB first"; return false; }
+  if (!upSlot()) { const esp_partition_t* r = esp_ota_get_running_partition(); upMsg = r && r->address != 0x10000 && r->address != 0x340000 ? "Under Launcher: install it from there" : "Needs one update over USB first"; return false; }
   if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { upMsg = "Couldn't start the update"; return false; }
   upMsg = ""; upBusy = true; upDraw(); return true;
 }

@@ -2,10 +2,11 @@
 #pragma once
 static String wifiSsid, wifiPass;
 static volatile bool netBusy = false, httpBusy = false, sshBusy = false, lanBusy = false, radioOn = false, rvBusy = false;
+extern volatile bool cmBusy;
 static bool muPending = false;  // a radio station is waiting for WiFi
 static bool netOff = false, ntpAsked = false;
 static bool netUp() { return WiFi.status() == WL_CONNECTED; }
-static bool netInUse() { return netBusy || httpBusy || sshBusy || lanBusy || radioOn || rvBusy || muPending; }
+static bool netInUse() { return netBusy || httpBusy || sshBusy || lanBusy || radioOn || rvBusy || cmBusy || muPending; }
 static void netStart(const String& ssid, const String& pass) {
   netOff = false;
   if (netUp() && WiFi.SSID() == ssid) return;  // already there

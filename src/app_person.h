@@ -116,7 +116,7 @@ static void personTick() {
   }
   if (!dirty && millis() - pDrawn < 100) return;
   dirty = false; pDrawn = millis();
-  header("Person detector", 0xFB56);
+  header("Person: movement", 0xFB56, "Tab radar");
   char b[48];
   bool stale = pState >= P_STEP && millis() - pLastFrame > 2000;
   if (pState < P_RUN || stale) {
@@ -131,7 +131,7 @@ static void personTick() {
     cv.setFont(&fonts::Font4); cv.setTextColor(ACC); cv.drawString(t, W / 2, 54);
     cv.setFont(&fonts::Font0); cv.setTextColor(FG); cv.drawString(s, W / 2, 82);
     cv.setTextDatum(top_left);
-    footer("` back");
+    footer("Tab radar   ` back");
     push();
     return;
   }

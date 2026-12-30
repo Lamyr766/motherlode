@@ -1,5 +1,5 @@
 // Mineral list and the matching behind the Minerals app. No hardware in here.
-// Mostly minerals reported between Buckingham and Mont-Laurier, Quebec, in "Rocks and Minerals for the Collector"
+// Mostly minerals reported in western Quebec, in "Rocks and Minerals for the Collector"
 // (A. P. Sabina, Geological Survey of Canada Paper 68-51). Common ones first. local = named in that guide.
 #pragma once
 #include <string.h>

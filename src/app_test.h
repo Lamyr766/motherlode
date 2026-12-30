@@ -35,7 +35,7 @@ static std::vector<StLine> stOut; static int stStep = 0, stTop = 0, stAuto = 0; 
 static void stAdd(const char* n, int ok, const String& s) { for (auto& l : stOut) if (l.name == n) { l.ok = ok; l.say = s; return; } stOut.push_back({n, s, ok}); }
 static int stKeyCount() { int n = 0; for (auto& r : stKeys) for (uint8_t k : r) n += k; return n; }
 static bool stSound = false;
-static void stGo(int s) { if (stStep == ST_MIC) { while (M5Cardputer.Mic.isRecording()) delay(1); M5Cardputer.Mic.end(); M5Cardputer.Speaker.begin(); } stStep = s; stAt = millis(); dirty = true; stMsg = ""; stSound = false; if (s == ST_KEYS) { memset(stKeys, 0, sizeof stKeys); stEnterAt = 0; } if (s == ST_MIC) { M5Cardputer.Speaker.end(); stPeak = 0; stQuiet = 0; if (!M5Cardputer.Mic.begin()) { stAdd("Microphone", 0, "didn't start"); M5Cardputer.Speaker.begin(); stStep = ST_FLAT; } } if (s == ST_AUTO) stAuto = 0; }
+static void stGo(int s) { if (stStep == ST_MIC) { while (M5Cardputer.Mic.isRecording()) delay(1); M5Cardputer.Mic.end(); M5Cardputer.Speaker.begin(); } if (stStep == ST_SOUND) M5Cardputer.Speaker.setVolume(volume); stStep = s; stAt = millis(); dirty = true; stMsg = ""; stSound = false; if (s == ST_KEYS) { memset(stKeys, 0, sizeof stKeys); stEnterAt = 0; } if (s == ST_MIC) { M5Cardputer.Speaker.end(); stPeak = 0; stQuiet = 0; if (!M5Cardputer.Mic.begin()) { stAdd("Microphone", 0, "didn't start"); M5Cardputer.Speaker.begin(); stStep = ST_FLAT; } } if (s == ST_AUTO) stAuto = 0; }
 static bool stLevel(float* a) { float s[3] = {0, 0, 0}; int n = 0; for (int i = 0; i < 25; i++) { float x, y, z; if (M5.Imu.getAccel(&x, &y, &z)) { s[0] += x; s[1] += y; s[2] += z; n++; } delay(12); } if (!n) return false; for (int i = 0; i < 3; i++) a[i] = s[i] / n; return true; }
 static void stTilt(const char* name, int want) {  // want: which axis should carry gravity. The raw numbers go in the report
   float a[3]; if (!stLevel(a)) { stAdd(name, 0, "motion sensor didn't answer"); return; }
@@ -56,11 +56,11 @@ static void stSd() {
   snprintf(s, sizeof s, "%lu MB, write %lu KB/s, read %lu KB/s", (unsigned long)(SD.cardSize() >> 20), KB * 1000UL / w, KB * 1000UL / rd); stAdd("SD card", ok, ok ? String(s) : String("what I read back was wrong"));
 }
 static void stEnter() { stOut.clear(); stStep = ST_INTRO; stTop = 0; stSaved = false; stAt = millis(); stMsg = ""; gpsStart(); }
-static void stLeave() { if (stStep == ST_MIC) { while (M5Cardputer.Mic.isRecording()) delay(1); M5Cardputer.Mic.end(); M5Cardputer.Speaker.begin(); } bleStop(); netStop(); }
+static void stLeave() { M5Cardputer.Speaker.setVolume(volume); if (stStep == ST_MIC) { while (M5Cardputer.Mic.isRecording()) delay(1); M5Cardputer.Mic.end(); M5Cardputer.Speaker.begin(); } bleStop(); netStop(); }
 static void stAutoStep() {  // one check per call, so the screen keeps moving
-  char b[70]; auto next = [&] { stAuto++; stAt = millis(); dirty = true; };
+  char b[90]; auto next = [&] { stAuto++; stAt = millis(); dirty = true; };
   switch (stAuto) {
-    case 0: snprintf(b, sizeof b, "%.2f V, %d%%", M5Cardputer.Power.getBatteryVoltage() / 1000.0f, (int)M5Cardputer.Power.getBatteryLevel()); stAdd("Battery", M5Cardputer.Power.getBatteryVoltage() > 3300, b); snprintf(b, sizeof b, "%u KB free, lowest %u", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024)); stAdd("Memory", ESP.getFreeHeap() > 60000, b); next(); break;
+    case 0: snprintf(b, sizeof b, "%.2f V, %d%%", M5Cardputer.Power.getBatteryVoltage() / 1000.0f, (int)M5Cardputer.Power.getBatteryLevel()); { bool low = M5Cardputer.Power.getBatteryLevel() < 15; if (low) strncat(b, ", low. Charge with the switch ON", sizeof b - strlen(b) - 1); stAdd("Battery", M5Cardputer.Power.getBatteryVoltage() < 3000 ? 0 : low ? 2 : 1, b); } snprintf(b, sizeof b, "%u KB free, lowest %u", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024)); stAdd("Memory", ESP.getFreeHeap() > 60000, b); next(); break;
     case 1: stSd(); next(); break;
     case 2: if (wifiSsid.length()) netStart(wifiSsid, wifiPass); else WiFi.mode(WIFI_STA); WiFi.scanDelete(); if (!wifiSsid.length()) WiFi.scanNetworks(true, true); next(); break;
     case 3: {
@@ -79,7 +79,7 @@ static void stTick() {
     if (!ent) stEnterAt = 0; else if (!stEnterAt) stEnterAt = millis(); int n = stKeyCount();
     if (n == 56 || (stEnterAt && millis() - stEnterAt > 2000)) { String miss; for (int y = 0; y < 4; y++) for (int x = 0; x < 14; x++) if (!stKeys[y][x]) { char b[12]; snprintf(b, sizeof b, " r%dc%d", y + 1, x + 1); miss += b; } stAdd("Keys", n == 56, n == 56 ? String("all 56 work") : String(n) + " of 56, missing" + miss.substring(0, 60)); stGo(ST_SOUND); }
   }
-  if (stStep == ST_SOUND && !stSound) { stSound = true; M5Cardputer.Speaker.tone(880, 250, 3); }
+  if (stStep == ST_SOUND && !stSound) { stSound = true; M5Cardputer.Speaker.setVolume(220); M5Cardputer.Speaker.tone(1000, 1200, 3); }  // loud on purpose, whatever the volume setting
   if (stStep == ST_MIC) {
     static int16_t pcm[256]; if (M5Cardputer.Mic.record(pcm, 256, 16000)) { while (M5Cardputer.Mic.isRecording()) delay(1); int32_t mean = 0; for (int16_t s : pcm) mean += s; mean /= 256; int pk = 0; for (int16_t s : pcm) pk = std::max(pk, abs(s - (int)mean)); uint32_t t = millis() - stAt; if (t > 300 && t < 1300) stQuiet = std::max(stQuiet, pk); else if (t >= 1300) stPeak = std::max(stPeak, pk); static uint32_t d = 0; if (millis() - d > 80) { d = millis(); dirty = true; } }
     if (stPeak > constrain(stQuiet * 5, 1500, 12000)) { char b[50]; snprintf(b, sizeof b, "quiet %d, clap %d", stQuiet, stPeak); stAdd("Microphone", 1, b); stGo(ST_FLAT); }
@@ -93,7 +93,7 @@ static void stTick() {
   switch (stStep) {
     case ST_INTRO: cv.drawString("Checks the screen, keys, sound, mic,", 6, 24); cv.drawString("motion, SD card, WiFi and Bluetooth.", 6, 35); cv.drawString("Takes about 2 minutes and saves a", 6, 51); cv.drawString("report on the SD card.", 6, 62); if (prefs.getString("crash", "").length()) { cv.setTextColor(BAD); cv.drawString("There's a crash note. It goes in too.", 6, 80); } footer("Enter start   ` back"); break;
     case ST_KEYS: snprintf(b, sizeof b, "Press every key  %d/56", stKeyCount()); cv.drawString(b, 6, 18); for (int y = 0; y < 4; y++) for (int x = 0; x < 14; x++) { cv.fillRoundRect(2 + x * 17, 32 + y * 19, 14, 16, 3, stKeys[y][x] ? GOOD : PANEL); } cv.setTextColor(DIM); footer("One won't work? Hold Enter 2 seconds"); break;
-    case ST_SOUND: big("Hear the beep?"); footer("y yes   n no   space = again"); break;
+    case ST_SOUND: big("Hear the beep?"); cv.drawString("It's loud, and lasts about a second.", 6, 60); if (volume < 40) { cv.setTextColor(ACC); snprintf(b, sizeof b, "Your volume is only %d%%. Raise it in", volume * 100 / 255); cv.drawString(b, 6, 80); cv.drawString("System with the up key.", 6, 91); } footer("y yes   n no   space = again"); break;
     case ST_MIC: big(millis() - stAt < 1300 ? "Quiet please..." : "Now clap!"); cv.drawRect(6, 70, 228, 10, DIM); cv.fillRect(6, 70, std::min(228, stPeak / 60), 10, GOOD); footer("Waits 15 seconds"); break;
     case ST_FLAT: big("Lay it flat"); cv.drawString("On a table, screen up. Then Enter.", 6, 60); break;
     case ST_EDGE: big("On its side"); cv.drawString("Stand it on its RIGHT end, so the left", 6, 60); cv.drawString("end points at the ceiling. Enter.", 6, 71); break;
@@ -112,7 +112,7 @@ static void stKey(const Key& k) {
   switch (stStep) {
     case ST_INTRO: if (nav == K_ENTER) stGo(ST_SCREEN); break;
     case ST_SCREEN: if (yes || no) { stAdd("Screen", yes, yes ? "looks right" : "colours or edges look wrong"); stGo(ST_KEYS); } break;
-    case ST_SOUND: if (k.ch == ' ') stSound = false; if (yes || no) { stAdd("Speaker", yes, yes ? "heard" : "not heard"); stGo(ST_MIC); } break;
+    case ST_SOUND: if (k.ch == ' ') stSound = false; if (yes || no) { { char v[56]; snprintf(v, sizeof v, "%s, volume is set to %d%%", yes ? "heard" : "not heard at full test volume", volume * 100 / 255); stAdd("Speaker", yes, v); } stGo(ST_MIC); } break;
     case ST_FLAT: if (nav == K_ENTER) { stTilt("Flat", 2); stGo(ST_EDGE); } break;
     case ST_EDGE: if (nav == K_ENTER) { stTilt("Right end", 0); stGo(ST_TOP); } break;
     case ST_TOP: if (nav == K_ENTER) { stTilt("Upright", 1); stGo(ST_AUTO); } break;

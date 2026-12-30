@@ -10,7 +10,7 @@ static const char* VINS[] = {"not tested", "no fizz", "weak fizz", "strong fizz"
 static const int KIND_N = 9, KIND_SHAFT = 4;
 struct Find { bool fix = false; double lat = 0, lon = 0, alt = 0; float hdop = 0; int kind = 0, vin = 0, hard = 0; String when, text[F_COUNT], voice; };  // hard is in half steps
 static Find pf; static bool pfOpen = false;  // an unsaved find survives leaving the app
-static int pfField = 0, plMode = 0, plSel = 0, plTop = 0, plLine = 0;  // mode 0 list, 1 form, 2 reading one, 3 confirm discard
+static int pfField = 0, plMode = 0, plSel = 0, plTop = 0, plLine = 0;  // mode 0 list, 1 form, 2 reading one, 3 confirm discard, 4 confirm delete
 static String plMsg; static uint32_t plMsgAt = 0;
 struct PlRow { String id, name; uint32_t pos; };
 static std::vector<PlRow> plRows; static std::vector<String> plLines;
@@ -89,10 +89,32 @@ static bool pfSave() {
   plSay(!kml ? "Saved to CSV, but the map file failed" : "Saved as #" + String(id));
   return true;
 }
+static String pfKmlMark(const std::vector<String>& c) {  // one saved row as a map pin
+  auto h = csvSplit(PL_HEAD); String nm = c[7].length() ? c[7] : c[6] + " " + c[0], d = c[6]; if (c[1].length()) d += "\nWhen: " + c[1];
+  for (int i = 8; i < 18; i++) { String v = c[i]; v.trim(); if (v.length()) d += "\n" + h[i] + ": " + (i == 17 ? baseName(v) : v); }
+  return "<Placemark><name>" + htmlEsc(nm) + "</name><description>" + htmlEsc(d) + "</description><Point><coordinates>" + c[3] + "," + c[2] + "," + (c[4].length() ? c[4] : String("0")) + "</coordinates></Point></Placemark>\n";
+}
+static bool plSwap(const char* tmp, const char* to) { SD.remove(to); return SD.rename(tmp, to); }
+static void plHeal() { if (!SD.exists(PL_CSV) && SD.exists("/prospect/log.tmp")) SD.rename("/prospect/log.tmp", PL_CSV); }  // power went out mid-delete
+// Rewrites the log without one find (at = where its line starts, -1 = none) or with one put back, then rebuilds the map file. The old log is only replaced once the new one is complete.
+static bool plRewrite(int at, const String& extra, String& gone) {
+  if (!mountSd()) return false; plHeal(); File in = SD.open(PL_CSV); if (!in) return false; File out = SD.open("/prospect/log.tmp", FILE_WRITE); if (!out) return false; bool ok = true, hit = false;
+  auto put = [&](const String& s) { ok = ok && out.print(s + "\n") == s.length() + 1; };
+  if (in.available()) put(in.readStringUntil('\n'));
+  while (ok && in.available()) { int here = in.position(); String s = in.readStringUntil('\n'); if (!s.length()) continue; if (here == at) { gone = s; hit = true; continue; } if (extra.length() && !hit && s.toInt() > extra.toInt()) { put(extra); hit = true; } put(s); }
+  if (extra.length() && !hit) put(extra); in.close(); out.close();
+  if (!ok || (at >= 0 && !hit)) { SD.remove("/prospect/log.tmp"); return false; }
+  if (at >= 0) { File k = SD.open("/prospect/deleted.csv", FILE_APPEND); String g = gone + "\n"; bool kept = k && k.print(g) == g.length(); if (k) k.close(); if (!kept) { SD.remove("/prospect/log.tmp"); return false; } }  // nothing is ever lost for good by accident
+  if (!plSwap("/prospect/log.tmp", PL_CSV)) return false;
+  in = SD.open(PL_CSV); out = SD.open("/prospect/kml.tmp", FILE_WRITE); if (!in || !out) return true; String t = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>Motherlode finds</name>\n"; ok = out.print(t) == t.length(); in.readStringUntil('\n');
+  while (ok && in.available()) { auto c = csvSplit(in.readStringUntil('\n')); if (c.size() < 18 || !c[2].length()) continue; t = pfKmlMark(c); ok = out.print(t) == t.length(); }
+  ok = ok && out.print(KML_TAIL) == strlen(KML_TAIL); in.close(); out.close(); if (ok) plSwap("/prospect/kml.tmp", PL_KML); else SD.remove("/prospect/kml.tmp"); return true;
+}
+static String plGone;  // the last one deleted, until you leave the app
 static void plLoad() {
   plRows.clear(); plSel = plTop = 0;
   if (!mountSd()) { plSay("No SD card"); return; }
-  File f = SD.open(PL_CSV);
+  plHeal(); File f = SD.open(PL_CSV);
   if (!f) return;
   f.readStringUntil('\n');
   while (f.available()) {
@@ -111,7 +133,7 @@ static void plRead(int i) {
   for (size_t k = 1; k < h.size() && k < c.size(); k++) { c[k].trim(); if (c[k].length()) wrapText(plLines, h[k] + ": " + fold(c[k]), 39); }
   plMode = 2;
 }
-static void plEnter() { gpsStart(); plMsg = ""; if (pfOpen) plMode = 1; else { plMode = 0; plLoad(); } }
+static void plEnter() { gpsStart(); plMsg = ""; plGone = ""; if (pfOpen) plMode = 1; else { plMode = 0; plLoad(); } }
 static void plVoiceStop() { if (!recOn) return; recStop(); if (!recMsg.startsWith("Saved")) { pf.voice = ""; plSay(recMsg); } }
 static void plLeave() { plVoiceStop(); if (recBuf) { free(recBuf); recBuf = nullptr; M5Cardputer.Speaker.begin(); } }
 static void plVoice() {
@@ -140,15 +162,15 @@ static void plTick() {
   if (!dirty && millis() - last < 1000) return;
   dirty = false; last = millis();
   char b[48]; snprintf(b, sizeof b, gpsFix() ? "GPS ok  %d sats" : "no fix  %d sats", (int)gps.satellites.value());
-  header(plMode == 2 ? ("Find #" + plRows[plSel].id).c_str() : plMode ? "New find" : "Prospector's log", 0xDD24, b);
-  if (plMode == 0) {
+  header(plMode == 2 || (plMode == 4 && plSel < (int)plRows.size()) ? ("Find #" + plRows[plSel].id).c_str() : plMode ? "New find" : "Prospector's log", 0xDD24, b);
+  if (plMode == 0 || plMode == 4) {
     if (plRows.empty()) { cv.setTextColor(DIM); cv.drawString("No finds yet. Press n to log one.", 4, 40); }
     body();
     for (int r = 0; r < rowsFor(8, 12) && plTop + r < (int)plRows.size(); r++) { int i = plTop + r, y = TOP + 2 + r * lineH(12); if (i == plSel) cv.fillRect(0, y - 2, W, lineH(12), SEL); cv.setTextColor(DIM); cv.drawString("#" + plRows[i].id, 4, y - up()); cv.setTextColor(FG); cv.drawString(plRows[i].name.substring(0, 32), 40, y - up()); }
-    footer("n new find   Enter read   ` back");
+    footer(plGone.length() ? "n new  Enter read  d delete  u undo  `" : "n new   Enter read   d delete   ` back");
   } else if (plMode == 2) {
     cv.setTextColor(FG); body(); for (int r = 0; r < rowsFor(11, 10) && plLine + r < (int)plLines.size(); r++) cv.drawString(plLines[plLine + r], 2, TOP + r * lineH(10));
-    footer(";/. scroll   ` back");
+    footer(";/. scroll   d delete   ` back");
   } else {
     int rows = rowsFor(9, 12), top = constrain(pfField - rows / 2, 0, F_COUNT - rows);
     body();
@@ -164,6 +186,7 @@ static void plTick() {
   }
   cv.setFont(&fonts::Font0);
   if (plMode == 3) { cv.fillRect(0, 100, W, 35, BAD); cv.setTextColor(FG); cv.drawString("Throw away this find?", 4, 105); cv.drawString("y = yes   any other key = keep it", 4, 119); }
+  else if (plMode == 4) { cv.fillRect(0, 100, W, 35, BAD); cv.setTextColor(FG); cv.drawString(("Delete #" + plRows[plSel].id + " " + plRows[plSel].name + "?").substring(0, 38), 4, 105); cv.drawString("y = yes   any other key = keep it", 4, 119); }
   else if (plMsg.length()) { cv.fillRect(0, H - 13, W, 13, PANEL); cv.setTextColor(ACC); cv.drawString(plMsg.substring(0, 39), 4, H - 10); }
   push();
 }
@@ -172,6 +195,8 @@ static void plKey(const Key& k) {
   if (recOn) { plVoiceStop(); return; }
   if (plMode == 0) {
     if (k.ch == 'n') { pfNew(); return; }
+    if (k.ch == 'd' && plSel < (int)plRows.size()) { plMode = 4; return; }
+    if (k.ch == 'u' && plGone.length()) { String x; if (plRewrite(-1, plGone, x)) { plGone = ""; plLoad(); plSay("Put back"); } else plSay("SD error, not put back"); return; }
     if (nav == K_ESC) goHome();
     if (nav == K_UP) plSel = std::max(0, plSel - 1);
     if (nav == K_DOWN) plSel = std::max(0, std::min((int)plRows.size() - 1, plSel + 1));
@@ -181,6 +206,12 @@ static void plKey(const Key& k) {
     if (nav == K_ENTER && plSel < (int)plRows.size()) plRead(plSel);
     return;
   }
+  if (plMode == 4) {
+    plMode = 0; if (k.ch != 'y') return; int at = plSel, top = plTop; String id = plRows[plSel].id;
+    if (!plRewrite(plRows[plSel].pos, "", plGone)) { plSay("SD error, NOT deleted"); return; }
+    plLoad(); plSel = std::max(0, std::min(at, (int)plRows.size() - 1)); plTop = std::min(top, plSel); plSay("Deleted #" + id + ". u = undo"); return;
+  }
+  if (plMode == 2 && k.ch == 'd') { plMode = 4; return; }
   if (plMode == 2) { if (nav == K_ESC) plMode = 0; if (nav == K_UP) plLine = std::max(0, plLine - 1); if (nav == K_DOWN) plLine = std::max(0, std::min((int)plLines.size() - rowsFor(11, 10), plLine + 1)); return; }
   if (plMode == 3) { if (k.ch == 'y') { pfOpen = false; pf = Find(); plMode = 0; plLoad(); } else plMode = 1; return; }
   // the form: Fn+arrows always move; plain ; and . move too, unless you're typing
